@@ -121,7 +121,7 @@ impl Memory for MemoryManager {
     }
 
     fn is_valid(&self, addr: usize) -> bool {
-        addr >= self.max_addr
+        addr < self.max_addr
     }
 
     fn read_word(&self, addr: usize) -> u16 {
