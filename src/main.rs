@@ -40,7 +40,7 @@ fn start_emulation_thread(
                     x.load_disk1(config.get_file(disk1).expect("Failed to load disk1"));
                 }
                 if let Some(disk2) = disk2 {
-                    x.load_disk1(config.get_file(disk2).expect("Failed to load disk1"));
+                    x.load_disk2(config.get_file(disk2).expect("Failed to load disk2"));
                 }
                 thread::spawn(move || {
                     let period = 1000000000 / freq;
