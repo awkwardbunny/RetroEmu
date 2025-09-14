@@ -4,7 +4,8 @@
 //! It handles initialization, thread management, and coordination between
 //! the emulation engine, display system, and user interface.
 
-use retro_emulator::{Config, MachineType, EmulatorError, EmulatorResult};
+mod config;
+
 use libretro::machine::apple_iie_e_display::{
     DISPLAY_HEIGHT, DISPLAY_SCALE, DISPLAY_WIDTH, Display,
 };
@@ -22,6 +23,8 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
+use libretro::error::{EmulatorError, EmulatorResult};
+use crate::config::{Config, MachineType};
 
 /// Application-specific error types extending the core emulator errors.
 #[derive(Debug, thiserror::Error)]
@@ -60,7 +63,7 @@ impl EmulationThread {
         gui_tx: mpsc::Sender<DisplayCommand>,
         shutdown_flag: Arc<AtomicBool>,
     ) -> Self {
-        let thread_name = format!("emulation-thread-{}", thread::current().id());
+        let thread_name = format!("emulation-thread-{:?}", thread::current().id());
         
         let handle = thread::Builder::new()
             .name(thread_name.clone())
@@ -189,7 +192,7 @@ fn run_emulation_thread(
                     
                     info!("[{}] CPU cycle timing thread shutting down after {} cycles", cycle_thread_name, cycle_count);
                 })
-                .map_err(|e| EmulatorError::ThreadError(format!("Failed to spawn CPU cycle thread: {}", e)))?;
+                .map_err(|e| EmulatorError::Thread(format!("Failed to spawn CPU cycle thread: {}", e)))?;
             
             // Video refresh timing thread
             let draw_flag = shutdown_flag.clone();
@@ -217,7 +220,7 @@ fn run_emulation_thread(
                     
                     info!("[{}] Video refresh timing thread shutting down after {} frames", draw_thread_name, frame_count);
                 })
-                .map_err(|e| EmulatorError::ThreadError(format!("Failed to spawn video refresh thread: {}", e)))?;
+                .map_err(|e| EmulatorError::Thread(format!("Failed to spawn video refresh thread: {}", e)))?;
             
             Box::new(apple_iie)
         }
@@ -307,8 +310,9 @@ impl TerminalThread {
         gui_tx: mpsc::Sender<DisplayCommand>,
         shutdown_flag: Arc<AtomicBool>,
     ) -> Self {
+        let shutdown = shutdown_flag.clone();
         let handle = thread::spawn(move || {
-            run_terminal_interface(cmd_tx, gui_tx, shutdown_flag);
+            run_terminal_interface(cmd_tx, gui_tx, shutdown);
         });
         
         Self {
@@ -462,8 +466,9 @@ impl DisplayThread {
         gui_rx: mpsc::Receiver<DisplayCommand>,
         shutdown_flag: Arc<AtomicBool>,
     ) -> Self {
+        let shutdown = shutdown_flag.clone();
         let handle = thread::spawn(move || {
-            if let Err(e) = run_display_thread(gui_rx, shutdown_flag) {
+            if let Err(e) = run_display_thread(gui_rx, shutdown) {
                 error!("Display thread error: {}", e);
             }
         });
@@ -499,8 +504,8 @@ fn run_display_thread(
     let window = WindowBuilder::new()
         .with_title("Retro Emulator")
         .with_inner_size(LogicalSize::new(
-            (DISPLAY_WIDTH * DISPLAY_SCALE) as f64,
-            (DISPLAY_HEIGHT * DISPLAY_SCALE) as f64,
+            (DISPLAY_WIDTH * DISPLAY_SCALE as usize) as f64,
+            (DISPLAY_HEIGHT * DISPLAY_SCALE as usize) as f64,
         ))
         .build(&event_loop)
         .map_err(|e| AppError::DisplayError(format!("Failed to create window: {}", e)))?;
@@ -543,11 +548,13 @@ fn run_display_thread(
                 while let Ok(cmd) = gui_rx.try_recv() {
                     match cmd {
                         DisplayCommand::Redraw => {
-                            display.redraw(pixels.frame_mut());
+                            // display.redraw(pixels.frame_mut());
                             if let Err(e) = pixels.render() {
                                 error!("Failed to render pixels: {}", e);
                             }
                         }
+                        DisplayCommand::Write(_, _) => {}
+                        DisplayCommand::Exit(_) => {}
                     }
                 }
             }
@@ -626,7 +633,7 @@ impl AppState {
 /// Main application entry point.
 fn main() -> AppResult<()> {
     // Initialize configuration
-    let config = Config::load().map_err(AppError::ConfigError)?;
+    let config = Config::load()?;
     
     info!("Starting Retro Emulator v{}", env!("CARGO_PKG_VERSION"));
     info!("Machine: {:?}", config.machine);

@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::io;
+use log::info;
 use thiserror::Error;
 
 /// Main application error type that encompasses all possible errors.
@@ -53,7 +54,7 @@ pub enum EmulatorError {
     /// External library errors.
     #[error("External library error: {0}")]
     External(String),
-    
+
     /// Unknown or unexpected errors.
     #[error("Unknown error: {0}")]
     Unknown(String),
